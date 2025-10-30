@@ -139,7 +139,6 @@ func (r *PessoaRepositoryImpl) Create(ctx context.Context, req dtoPessoa.PessoaR
 		idCliente = &cId
 	}
 
-	// Inserir Pessoa principal
 	queryPessoa := `INSERT INTO pessoa 
                    (idtipocontribuinte, idtipopessoa, idpessoafisica, idpessoajuridica, 
                     idfinanceiro, idcliente, ativo, lojas) 
@@ -189,7 +188,6 @@ func (r *PessoaRepositoryImpl) Create(ctx context.Context, req dtoPessoa.PessoaR
 		}
 	}
 
-	// Inserir Contatos
 	for _, contatoReq := range req.Contatos {
 		queryContato := `INSERT INTO contato 
                         (idpessoa, nome, email, tipo_contato, telefone, celular, whatsapp) 
