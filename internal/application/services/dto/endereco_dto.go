@@ -16,15 +16,16 @@ type EnderecoRequest struct {
 }
 
 type EnderecoResponse struct {
-	ID               string             `json:"id"`
-	Rua              string             `json:"rua"`
-	CEP              string             `json:"cep"`
-	Numero           string             `json:"numero"`
-	Complemento      string             `json:"complemento,omitempty"`
-	Bairro           string             `json:"bairro"`
-	IDCidade         int                `json:"id_cidade"`
-	Cidade           string             `json:"cidade"`
-	IDEstado         int                `json:"id_estado"`
-	TipoEndereco     enums.TipoEndereco `json:"tipo_endereco"`
-	IdRegiaoTrabalho int                `json:"id_regiao_trabalho,omitempty"`
+	ID               string             `json:"id" db:"id"`
+	Rua              string             `json:"rua" db:"rua"`
+	CEP              string             `json:"cep" db:"cep"`
+	Numero           string             `json:"numero" db:"numero"`
+	Complemento      string             `json:"complemento,omitempty" db:"complemento"`
+	Bairro           string             `json:"bairro" db:"bairro"`
+	IDCidade         int                `json:"id_cidade" db:"idcidade"`
+	Cidade           string             `json:"cidade" db:"cidade"`
+	IDEstado         int                `json:"id_estado" db:"idestado"`
+	TipoEndereco     enums.TipoEndereco `json:"tipo_endereco" db:"tipoendereco"`
+	IdRegiaoTrabalho int                `json:"id_regiao_trabalho,omitempty" db:"idregiaotrabalho"`
+	IDPessoa         int                `json:"id_pessoa,omitempty" db:"idpessoa"`
 }

@@ -86,3 +86,12 @@ func (s *PessoaService) CreatePerson(ctx context.Context, req dtoPessoa.PessoaRe
 
 	return response, nil
 }
+
+func (s *PessoaService) FindAll(ctx context.Context) ([]dtoPessoa.PessoaResponse, error) {
+    response, err := s.pessoaRepo.FindAll(ctx)
+    if err != nil {
+        s.logger.LogError("Não foi possível realizar a operação", err)
+        return nil, err
+    }
+    return response, nil
+}

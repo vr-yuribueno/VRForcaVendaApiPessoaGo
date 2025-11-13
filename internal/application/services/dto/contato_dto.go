@@ -12,11 +12,12 @@ type ContatoRequest struct {
 }
 
 type ContatoResponse struct {
-	ID          string            `json:"id"`
-	Nome        string            `json:"nome"`
-	Email       string            `json:"email"`
-	TipoContato enums.TipoContato `json:"tipo_contato"`
-	Telefone    string            `json:"telefone,omitempty"`
-	Celular     string            `json:"celular,omitempty"`
-	Whatsapp    bool              `json:"whatsapp"`
+	ID          string            `json:"id" db:"id"`
+	Nome        string            `json:"nome" db:"nome"`
+	Email       string            `json:"email" db:"email"`
+	TipoContato enums.TipoContato `json:"tipo_contato" db:"tipo_contato"`
+	Telefone    string            `json:"telefone,omitempty" db:"telefone"`
+	Celular     string            `json:"celular,omitempty" db:"celular"`
+	Whatsapp    bool              `json:"whatsapp" db:"whatsapp"`
+	IDPessoa    int               `json:"id_pessoa,omitempty" db:"idpessoa"`
 }

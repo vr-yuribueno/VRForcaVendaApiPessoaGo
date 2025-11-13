@@ -28,6 +28,7 @@ func (h *PessoaHandler) RegisterRoutes(router *httplib.Router, config *config.AP
 	basePath := config.APIBaseURL
 
 	router.HandleFunc("GET "+basePath+"/pessoa-exists/{cpfCnpj}", h.CountCpfCnpjHandler)
+	router.HandleFunc("GET "+basePath, h.FindAllHandler)
 	router.HandleFunc("POST "+basePath, h.CreatePersonHandler)
 }
 
@@ -95,6 +96,27 @@ func (h *PessoaHandler) CreatePersonHandler(w http.ResponseWriter, r *http.Reque
 	httplib.SuccessResponse(w, http.StatusCreated, response)
 }
 
+func (h *PessoaHandler) FindAllHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		httplib.ErrorResponse(w, http.StatusMethodNotAllowed, nil)
+		return
+	}
+	ctx := context.Background()
+
+	response, err := h.pessoaService.FindAll(ctx)
+
+	if err != nil {
+		h.logger.LogError("Erro ao procurar informações ", err)
+		httplib.ErrorResponse(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	jsonResponse := map[string]any{
+		"data": response,
+	}
+
+	httplib.JSONResponse(w, http.StatusOK, jsonResponse)
+}
 func getExistsMessage(count int64) string {
 	if count >= 1 {
 		return "CPF/CNPJ já cadastrado no sistema"

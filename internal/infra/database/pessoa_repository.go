@@ -3,11 +3,12 @@ package database
 import (
 	"context"
 	"regexp"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/lib/pq"
 	"github.com/vr-yuribueno/VRForcaVendaApiPessoaGo/internal/application/repositories"
-	dtoShared "github.com/vr-yuribueno/VRForcaVendaApiPessoaGo/internal/application/services/dto"
+	"github.com/vr-yuribueno/VRForcaVendaApiPessoaGo/internal/application/services/dto"
 	dtoPessoa "github.com/vr-yuribueno/VRForcaVendaApiPessoaGo/internal/application/services/dto/pessoa"
 	l "github.com/vr-yuribueno/VRForcaVendaApiPessoaGo/internal/infra/logger"
 	valueobjects "github.com/vr-yuribueno/VRForcaVendaApiPessoaGo/internal/models/shared/value_object"
@@ -25,14 +26,7 @@ func NewPessoaRepository(db *sqlx.DB, logger l.Logger) repositories.PessoaReposi
 
 func (r *PessoaRepositoryImpl) CountCpfCnpj(ctx context.Context, cpfCnpj string) (dtoPessoa.PessoaAlreadyRegisteredResponse, error) {
 	cleanCpfCnpj := sanitizeCpfCnpj(cpfCnpj)
-
-	query := `
-        SELECT COUNT(*) 
-        FROM pessoa p
-        LEFT JOIN pessoafisica pf ON p.idpessoafisica = pf.id
-        LEFT JOIN pessoajuridica pj ON p.idpessoajuridica = pj.id
-        WHERE (pf.cpf = $1 OR pj.cnpj = $1) 
-    `
+	query := `SELECT COUNT(*) FROM pessoa p LEFT JOIN pessoafisica pf ON p.idpessoafisica = pf.id LEFT JOIN pessoajuridica pj ON p.idpessoajuridica = pj.id WHERE (pf.cpf = $1 OR pj.cnpj = $1)`
 
 	var count int64
 	err := r.db.GetContext(ctx, &count, query, cleanCpfCnpj)
@@ -41,13 +35,93 @@ func (r *PessoaRepositoryImpl) CountCpfCnpj(ctx context.Context, cpfCnpj string)
 		return dtoPessoa.PessoaAlreadyRegisteredResponse{}, err
 	}
 
-	response := dtoPessoa.PessoaAlreadyRegisteredResponse{
-		Count: count,
+	return dtoPessoa.PessoaAlreadyRegisteredResponse{Count: count}, nil
+}
+func (r *PessoaRepositoryImpl) FindAll(ctx context.Context) ([]dtoPessoa.PessoaResponse, error) {
+	query := `
+        SELECT 
+            p.id, p.idtipocontribuinte, p.idtipopessoa, p.ativo, p.lojas,
+            pf.id as pf_id, pf.nome as pf_nome, pf.cpf as pf_cpf, pf.rg as pf_rg,
+            pj.id as pj_id, pj.razaosocial as pj_razaosocial, pj.nomefantasia as pj_nomefantasia, 
+            pj.cnpj as pj_cnpj, pj.regimetributario as pj_regimetributario, pj.inscricaoestadual as pj_inscricaoestadual,
+            f.id as f_id, f.banco as f_banco, f.codigobanco as f_codigobanco, f.agencia as f_agencia,
+            f."digitoAgencia" as f_digitoagencia, f.contacorrente as f_contacorrente, f.digitoconta as f_digitoconta,
+            f.favorecido as f_favorecido, f.cpfcnpj as f_cpfcnpj, f."classeRisco" as f_classerisco,
+            c.id as c_id, c.orgao_publico as c_orgao_publico, c.id_tipo_cliente as c_id_tipo_cliente,
+            tc.id as tc_id, tc.normal as tc_normal, tc.consumidor as tc_consumidor
+        FROM pessoa p
+        LEFT JOIN pessoafisica pf ON p.idpessoafisica = pf.id
+        LEFT JOIN pessoajuridica pj ON p.idpessoajuridica = pj.id
+        LEFT JOIN financeiro f ON p.idfinanceiro = f.id
+        LEFT JOIN cliente c ON p.idcliente = c.id
+        LEFT JOIN tipo_cliente tc ON c.id_tipo_cliente = tc.id`
+
+	var results []dtoPessoa.PessoaQueryResult
+	err := r.db.SelectContext(ctx, &results, query)
+	if err != nil {
+		r.logger.LogError("Erro ao buscar pessoas", err)
+		return nil, err
 	}
 
-	return response, nil
+	pessoas := make([]dtoPessoa.PessoaResponse, len(results))
+	for i, result := range results {
+		pessoa := dtoPessoa.PessoaResponse{
+			ID:                 result.ID,
+			IDTipoContribuinte: enums.TipoContribuinte(result.IDTipoContribuinte),
+			IDTipoPessoa:       enums.TipoPessoa(result.IDTipoPessoa),
+			Ativo:              result.Ativo,
+			Lojas:              result.ConvertLojas(),
+			CreatedAt:          time.Now(),
+			UpdatedAt:          time.Now(),
+		}
+
+		if result.PfID != nil {
+			pessoa.PessoaFisica = result.MapPessoaFisica()
+		}
+
+		if result.PjID != nil {
+			pessoa.PessoaJuridica = result.MapPessoaJuridica()
+		}
+
+		if result.FID != nil {
+			pessoa.Financeiro = result.MapFinanceiro()
+		}
+
+		if result.CID != nil {
+			pessoa.Cliente = result.MapCliente()
+		}
+
+		enderecos, err := r.buscarEnderecosPorPessoa(ctx, pessoa.ID)
+		if err != nil {
+			return nil, err
+		}
+		pessoa.Enderecos = enderecos
+
+		contatos, err := r.buscarContatosPorPessoa(ctx, pessoa.ID)
+		if err != nil {
+			return nil, err
+		}
+		pessoa.Contatos = contatos
+
+		pessoas[i] = pessoa
+	}
+
+	return pessoas, nil
 }
 
+func (r *PessoaRepositoryImpl) buscarEnderecosPorPessoa(ctx context.Context, pessoaID string) ([]dto.EnderecoResponse, error) {
+	query := `SELECT id, rua, cep, numero, complemento, bairro, idcidade, cidade, idestado, "tipoEndereco" as tipoendereco, idpessoa, "idRegiaoTrabalho" as idregiaotrabalho FROM endereco WHERE idpessoa = $1`
+	var enderecos []dto.EnderecoResponse
+	err := r.db.SelectContext(ctx, &enderecos, query, pessoaID)
+	return enderecos, err
+}
+
+func (r *PessoaRepositoryImpl) buscarContatosPorPessoa(ctx context.Context, pessoaID string) ([]dto.ContatoResponse, error) {
+	query := `SELECT id, nome, email, tipo_contato, telefone, celular, whatsapp, idpessoa FROM contato WHERE idpessoa = $1`
+	var contatos []dto.ContatoResponse
+	err := r.db.SelectContext(ctx, &contatos, query, pessoaID)
+	return contatos, err
+}
 func (r *PessoaRepositoryImpl) Create(ctx context.Context, req dtoPessoa.PessoaRequest) (dtoPessoa.PessoaResponse, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -212,11 +286,11 @@ func (r *PessoaRepositoryImpl) Create(ctx context.Context, req dtoPessoa.PessoaR
 		return dtoPessoa.PessoaResponse{}, err
 	}
 
-	response := r.buildResponse(req, pessoaId)
+	response := r.buildResponse(req)
 	return response, nil
 }
 
-func (r *PessoaRepositoryImpl) buildResponse(req dtoPessoa.PessoaRequest, id int) dtoPessoa.PessoaResponse {
+func (r *PessoaRepositoryImpl) buildResponse(req dtoPessoa.PessoaRequest) dtoPessoa.PessoaResponse {
 	response := dtoPessoa.PessoaResponse{
 		ID:                 valueobjects.GenerateID().String(),
 		IDTipoContribuinte: req.IDTipoContribuinte,
@@ -246,7 +320,7 @@ func (r *PessoaRepositoryImpl) buildResponse(req dtoPessoa.PessoaRequest, id int
 	}
 
 	if !isZeroValue(req.Financeiro) {
-		response.Financeiro = dtoShared.FinanceiroResponse{
+		response.Financeiro = dto.FinanceiroResponse{
 			ID:            valueobjects.GenerateID().String(),
 			Banco:         req.Financeiro.Banco,
 			CodigoBanco:   req.Financeiro.CodigoBanco,
@@ -261,10 +335,10 @@ func (r *PessoaRepositoryImpl) buildResponse(req dtoPessoa.PessoaRequest, id int
 	}
 
 	if !isZeroValue(req.Cliente) {
-		response.Cliente = dtoShared.ClienteResponse{
+		response.Cliente = dto.ClienteResponse{
 			ID:           valueobjects.GenerateID().String(),
 			OrgaoPublico: req.Cliente.OrgaoPublico,
-			TipoCliente: dtoShared.TipoClienteResponse{
+			TipoCliente: dto.TipoClienteResponse{
 				ID:         valueobjects.GenerateID().String(),
 				Normal:     req.Cliente.TipoCliente.Normal,
 				Consumidor: req.Cliente.TipoCliente.Consumidor,
@@ -272,9 +346,9 @@ func (r *PessoaRepositoryImpl) buildResponse(req dtoPessoa.PessoaRequest, id int
 		}
 	}
 
-	response.Enderecos = make([]dtoShared.EnderecoResponse, 0, len(req.Enderecos))
+	response.Enderecos = make([]dto.EnderecoResponse, 0, len(req.Enderecos))
 	for _, endReq := range req.Enderecos {
-		endResponse := dtoShared.EnderecoResponse{
+		endResponse := dto.EnderecoResponse{
 			ID:               valueobjects.GenerateID().String(),
 			Rua:              endReq.Rua,
 			CEP:              endReq.CEP,
@@ -290,9 +364,9 @@ func (r *PessoaRepositoryImpl) buildResponse(req dtoPessoa.PessoaRequest, id int
 		response.Enderecos = append(response.Enderecos, endResponse)
 	}
 
-	response.Contatos = make([]dtoShared.ContatoResponse, 0, len(req.Contatos))
+	response.Contatos = make([]dto.ContatoResponse, 0, len(req.Contatos))
 	for _, contReq := range req.Contatos {
-		contResponse := dtoShared.ContatoResponse{
+		contResponse := dto.ContatoResponse{
 			ID:          valueobjects.GenerateID().String(),
 			Celular:     contReq.Celular,
 			Telefone:    contReq.Telefone,
